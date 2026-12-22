@@ -1,0 +1,51 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports: ["5672:5672", "15672:15672"]   # management UI: http://localhost:15672 (guest/guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  worker:
+    build: .
+    image: reliable-worker:local
+    environment:
+      AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+      REDIS_URL: redis://redis:6379/0
+      CONCURRENCY: "16"
+      FAIL_RATE: "0.2"                 # 20% of attempts fail on purpose, to exercise retries
+      RETRY_DELAYS: "1s,3s,10s,30s"
+      SHUTDOWN_TIMEOUT: "20s"
+    stop_grace_period: 25s
+    deploy:
+      replicas: 3
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # docker compose run --rm publisher -n 5000 -bad 0.01
+  publisher:
+    image: reliable-worker:local
+    profiles: ["tools"]
+    entrypoint: ["/usr/local/bin/publisher"]
+    environment:
+      AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+
+  # docker compose --profile observability up -d   ->  http://localhost:9090
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["observability"]
+    ports: ["9090:9090"]
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
