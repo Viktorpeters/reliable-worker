@@ -1,6 +1,6 @@
 # Build a static binary, ship it on distroless: no shell, no package manager, non-root.
 
-FROM golang:1.24-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
